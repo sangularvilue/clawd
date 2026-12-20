@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "CentroidMeasure", targets: ["CentroidMeasure"]),
         .library(name: "CentroidCore", targets: ["CentroidCore"]),
         .library(name: "CentroidStore", targets: ["CentroidStore"]),
+        .library(name: "CentroidAppModel", targets: ["CentroidAppModel"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", "4.0.0" ..< "5.0.0"),
@@ -34,8 +35,12 @@ let package = Package(
                 .target(name: "CSQLite", condition: .when(platforms: [.linux])),
             ]
         ),
+        // Screen state and intents for the SwiftUI app. Observable, UI-framework free,
+        // so every screen's logic is tested on any platform.
+        .target(name: "CentroidAppModel", dependencies: ["CentroidStore"]),
         .testTarget(name: "CentroidMeasureTests", dependencies: ["CentroidMeasure"]),
         .testTarget(name: "CentroidCoreTests", dependencies: ["CentroidCore"]),
         .testTarget(name: "CentroidStoreTests", dependencies: ["CentroidStore"]),
+        .testTarget(name: "CentroidAppModelTests", dependencies: ["CentroidAppModel"]),
     ]
 )

@@ -260,11 +260,11 @@ struct GroupTests {
     @Test("A known shot count that disagrees is preserved for review")
     func discrepancy() {
         let obs = [
-            Observation(analysisID: analysis, target: TargetPoint(x: 1, y: 1), review: .confirmed),
-            Observation(analysisID: analysis, target: TargetPoint(x: -1, y: 2), review: .confirmed),
-            Observation(analysisID: analysis, image: ImagePoint(x: 5, y: 5), review: .confirmed, count: 2),
-            Observation(analysisID: analysis, target: TargetPoint(x: 9, y: 9), review: .proposed),
-            Observation(analysisID: analysis, target: TargetPoint(x: 9, y: 9), review: .rejected),
+            ShotObservation(analysisID: analysis, target: TargetPoint(x: 1, y: 1), review: .confirmed),
+            ShotObservation(analysisID: analysis, target: TargetPoint(x: -1, y: 2), review: .confirmed),
+            ShotObservation(analysisID: analysis, image: ImagePoint(x: 5, y: 5), review: .confirmed, count: 2),
+            ShotObservation(analysisID: analysis, target: TargetPoint(x: 9, y: 9), review: .proposed),
+            ShotObservation(analysisID: analysis, target: TargetPoint(x: 9, y: 9), review: .rejected),
         ]
         let e = GroupEvaluation(observations: obs, expectedShots: 5)
         #expect(e.located == 2)

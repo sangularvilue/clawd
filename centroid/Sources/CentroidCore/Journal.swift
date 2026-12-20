@@ -271,7 +271,7 @@ public enum ObservationReview: String, Hashable, Codable, Sendable {
     case proposed, confirmed, rejected
 }
 
-public struct Observation: Identifiable, Hashable, Codable, Sendable {
+public struct ShotObservation: Identifiable, Hashable, Codable, Sendable {
     public let id: ObservationID
     public let analysisID: AnalysisID
     public let kind: ObservationKind
@@ -324,7 +324,7 @@ public struct GroupEvaluation: Equatable, Sendable {
 
     public var isIncomplete: Bool { unlocated > 0 || pending > 0 || countDiscrepancy != nil }
 
-    public init(observations: [Observation], expectedShots: Int?, reference: TargetPoint = .zero) {
+    public init(observations: [ShotObservation], expectedShots: Int?, reference: TargetPoint = .zero) {
         let confirmed = observations.filter { $0.review == .confirmed }
         let hits = confirmed.filter { $0.kind == .hit }
         var points: [TargetPoint] = []
@@ -349,7 +349,7 @@ public struct GroupEvaluation: Equatable, Sendable {
 
     /// Scoring marks for the accepted observations: located hits score, the rest are
     /// unresolved or misses. Proposed marks are left out until reviewed.
-    public static func scoringMarks(_ observations: [Observation]) -> [ScoringMark] {
+    public static func scoringMarks(_ observations: [ShotObservation]) -> [ScoringMark] {
         observations.filter { $0.review == .confirmed }.flatMap { o -> [ScoringMark] in
             switch o.kind {
             case .miss: return Array(repeating: .miss, count: o.count)

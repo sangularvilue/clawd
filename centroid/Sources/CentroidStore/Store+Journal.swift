@@ -65,6 +65,8 @@ public struct Scorecard: Sendable {
     public let analysis: Analysis?
     public let evaluation: GroupEvaluation
     public let score: ScoreSummary?
+    /// The accepted observations, in the order they were marked.
+    public let observations: [ShotObservation]
 
     /// Component labels as displayed at capture.
     public var components: [String] { setup?.items.map { "\($0.slot.family): \($0.label)" } ?? [] }
@@ -419,9 +421,9 @@ extension CentroidStore {
         try db.query("SELECT * FROM analysis WHERE group_id = ? ORDER BY created_at, rowid", group.uuid).map(analysis)
     }
 
-    public func observations(analysis: AnalysisID) throws -> [Observation] {
+    public func observations(analysis: AnalysisID) throws -> [ShotObservation] {
         try db.query("SELECT * FROM observation WHERE analysis_id = ? ORDER BY rowid", analysis.uuid).map { r in
-            Observation(
+            ShotObservation(
                 id: ObservationID(r.string("id")!)!, analysisID: analysis, kind: ObservationKind(rawValue: r.string("kind")!) ?? .hit,
                 image: r.double("image_x").flatMap { x in r.double("image_y").map { ImagePoint(x: x, y: $0) } },
                 target: r.double("target_x").flatMap { x in r.double("target_y").map { TargetPoint(x: x, y: $0) } },
@@ -459,7 +461,7 @@ extension CentroidStore {
         let currentName = try g.firearmID.flatMap { try firearm($0)?.displayName }
         return Scorecard(
             group: g, firearmLabel: label, currentFirearmName: currentName == label ? nil : currentName,
-            setup: setup, analysis: accepted, evaluation: evaluation, score: score
+            setup: setup, analysis: accepted, evaluation: evaluation, score: score, observations: observations
         )
     }
 }

@@ -321,52 +321,71 @@ struct CaptureDefaultsSheet: View {
     let focus: Chip.Kind
     let changeSetup: () -> Void
     @State private var venue = ""
+    @State private var fireChoices = FireType.standard
 
     var body: some View {
         @Bindable var flow = flow
         NavigationStack {
-            Form {
-                Section("Firearm") {
-                    Picker("Firearm", selection: $flow.defaults.firearmID) {
-                        Text("Unassigned").tag(FirearmID?.none)
-                        ForEach(app.firearms) { f in
-                            Text(f.displayName).tag(Optional(f.id))
+            ScrollViewReader { proxy in
+                Form {
+                    Section("Firearm") {
+                        Picker("Firearm", selection: $flow.defaults.firearmID) {
+                            Text("Unassigned").tag(FirearmID?.none)
+                            ForEach(app.firearms) { f in
+                                Text(f.displayName).tag(Optional(f.id))
+                            }
+                        }
+                        if flow.defaults.firearmID != nil {
+                            LabeledContent("Setup", value: flow.activeSetup?.name ?? "Not recorded")
+                            Button("Change setup…", action: changeSetup)
                         }
                     }
-                    if flow.defaults.firearmID != nil {
-                        LabeledContent("Setup", value: flow.activeSetup?.name ?? "Not recorded")
-                        Button("Change setup…", action: changeSetup)
+                    Section {
+                        DistanceField(distance: $flow.defaults.distance)
+                    } header: {
+                        Text("Distance")
+                    } footer: {
+                        Text("Leave empty if unknown. Groups without a distance stay out of distance charts.")
                     }
+                    .id(Chip.Kind.distance)
+                    Section {
+                        FireTypeFields(fireType: $flow.defaults.fireType, timeLimit: $flow.defaults.timeLimit, choices: fireChoices)
+                    } header: {
+                        Text("Course of fire")
+                    } footer: {
+                        Text("Slow, timed or rapid fire, or your own label. Each new target keeps it until you change it.")
+                    }
+                    .id(Chip.Kind.fire)
+                    Section("Ammunition") {
+                        TextField("Load or product", text: Binding(
+                            get: { flow.defaults.ammunition ?? "" },
+                            set: { flow.defaults.ammunition = $0.isEmpty ? nil : $0 }
+                        ))
+                    }
+                    .id(Chip.Kind.ammunition)
+                    Section {
+                        OptionalNumberField(title: "Not set", value: $flow.defaults.expectedShots)
+                    } header: {
+                        Text("Shots per group")
+                    } footer: {
+                        Text("If the marks found differ from this, the difference is kept for review.")
+                    }
+                    .id(Chip.Kind.shots)
+                    Section {
+                        TextField("None", text: $venue)
+                    } header: {
+                        Text("Location")
+                    } footer: {
+                        Text("Optional. Never included in standard exports.")
+                    }
+                    .id(Chip.Kind.location)
                 }
-                Section {
-                    DistanceField(distance: $flow.defaults.distance)
-                } header: {
-                    Text("Distance")
-                } footer: {
-                    Text("Leave empty if unknown. Groups without a distance stay out of distance charts.")
-                }
-                Section("Ammunition") {
-                    TextField("Load or product", text: Binding(
-                        get: { flow.defaults.ammunition ?? "" },
-                        set: { flow.defaults.ammunition = $0.isEmpty ? nil : $0 }
-                    ))
-                }
-                Section {
-                    OptionalNumberField(title: "Not set", value: $flow.defaults.expectedShots)
-                } header: {
-                    Text("Shots per group")
-                } footer: {
-                    Text("If the marks found differ from this, the difference is kept for review.")
-                }
-                Section {
-                    TextField("None", text: $venue)
-                } header: {
-                    Text("Location")
-                } footer: {
-                    Text("Optional. Never included in standard exports.")
+                .themedBackground()
+                .onAppear {
+                    fireChoices = app.fireTypeChoices
+                    if focus != .firearm && focus != .setup { proxy.scrollTo(focus, anchor: .top) }
                 }
             }
-            .themedBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -390,6 +409,7 @@ struct CaptureDefaultsSheet: View {
         switch focus {
         case .firearm, .setup: "Firearm and setup"
         case .distance: "Distance"
+        case .fire: "Course of fire"
         case .ammunition: "Ammunition"
         case .shots: "Shots"
         case .location: "Location"

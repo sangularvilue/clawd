@@ -8,6 +8,8 @@ public struct SessionDefaults: Hashable, Sendable {
     public let setup: SetupRevision?
     public let distance: ShootingDistance?
     public let ammunition: String?
+    public let fireType: FireType?
+    public let timeLimit: TimeInterval?
 }
 
 public struct ObservationDraft: Hashable, Sendable {
@@ -122,13 +124,14 @@ extension CentroidStore {
         }
     }
 
-    /// The last firearm, its current setup, distance and ammunition.
+    /// The last firearm, its current setup, distance, ammunition and course of fire.
     public func suggestedDefaults() throws -> SessionDefaults? {
-        guard let last = try db.query("SELECT * FROM shot_group ORDER BY started_at DESC, created_at DESC LIMIT 1").first.map(group) else {
+        guard let last = try db.query("SELECT * FROM shot_group ORDER BY started_at DESC, created_at DESC, rowid DESC LIMIT 1").first.map(group) else {
             return nil
         }
         let setup = try last.firearmID.flatMap { try activeRevision(for: $0) }
-        return SessionDefaults(firearmID: last.firearmID, setup: setup, distance: last.distance, ammunition: last.ammunition)
+        return SessionDefaults(firearmID: last.firearmID, setup: setup, distance: last.distance, ammunition: last.ammunition,
+                               fireType: last.fireType, timeLimit: last.timeLimit)
     }
 
     // MARK: Groups
@@ -142,6 +145,8 @@ extension CentroidStore {
         distance: ShootingDistance?,
         ammunition: String? = nil,
         expectedShots: Int? = nil,
+        fireType: FireType? = nil,
+        timeLimit: TimeInterval? = nil,
         bull: BullID? = nil,
         startedAt: Date,
         setup override: SetupReference? = nil
@@ -153,7 +158,8 @@ extension CentroidStore {
         let label = try firearm.flatMap { try self.firearm($0)?.displayName }
         let g = ShotGroup(
             sessionID: session, bullID: bull, firearmID: firearm, firearmLabel: label, setup: pinned, distance: distance,
-            ammunition: ammunition, expectedShots: expectedShots, status: .open, startedAt: startedAt, createdAt: clock()
+            ammunition: ammunition, expectedShots: expectedShots, fireType: fireType, timeLimit: timeLimit,
+            status: .open, startedAt: startedAt, createdAt: clock()
         )
         try db.transaction { try insert(g) }
         return g
@@ -163,12 +169,13 @@ extension CentroidStore {
         try db.run(
             """
             INSERT INTO shot_group (id, session_id, bull_id, firearm_id, firearm_label, setup_state, setup_revision_id,
-                distance_value, distance_unit, distance_m, ammunition, expected_shots, aim_x, aim_y, status, started_at, created_at, notes)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                distance_value, distance_unit, distance_m, ammunition, expected_shots, fire_type, time_limit_s,
+                aim_x, aim_y, status, started_at, created_at, notes)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             g.id.uuid, g.sessionID.uuid, g.bullID?.uuid, g.firearmID?.uuid, g.firearmLabel, setupState(g.setup), g.setup.revisionID?.uuid,
             g.distance?.enteredValue, g.distance?.unit.rawValue, g.distance?.meters, g.ammunition, g.expectedShots,
-            g.aimPoint?.x, g.aimPoint?.y, g.status.rawValue, g.startedAt, g.createdAt, g.notes
+            g.fireType?.storageKey, g.timeLimit, g.aimPoint?.x, g.aimPoint?.y, g.status.rawValue, g.startedAt, g.createdAt, g.notes
         )
     }
 
@@ -185,15 +192,15 @@ extension CentroidStore {
     }
 
     public func groups(session: SessionID) throws -> [ShotGroup] {
-        try db.query("SELECT * FROM shot_group WHERE session_id = ? ORDER BY started_at, created_at", session.uuid).map(group)
+        try db.query("SELECT * FROM shot_group WHERE session_id = ? ORDER BY started_at, created_at, rowid", session.uuid).map(group)
     }
 
     public func groups(firearm: FirearmID) throws -> [ShotGroup] {
-        try db.query("SELECT * FROM shot_group WHERE firearm_id = ? ORDER BY started_at, created_at", firearm.uuid).map(group)
+        try db.query("SELECT * FROM shot_group WHERE firearm_id = ? ORDER BY started_at, created_at, rowid", firearm.uuid).map(group)
     }
 
     public func allGroups() throws -> [ShotGroup] {
-        try db.query("SELECT * FROM shot_group ORDER BY started_at, created_at").map(group)
+        try db.query("SELECT * FROM shot_group ORDER BY started_at, created_at, rowid").map(group)
     }
 
     func group(_ r: Row) -> ShotGroup {
@@ -211,9 +218,20 @@ extension CentroidStore {
             id: GroupID(r.string("id")!)!, sessionID: SessionID(r.string("session_id")!)!,
             bullID: r.string("bull_id").flatMap(BullID.init), firearmID: r.string("firearm_id").flatMap(FirearmID.init),
             firearmLabel: r.string("firearm_label"), setup: setup, distance: distance, ammunition: r.string("ammunition"),
-            expectedShots: r.int("expected_shots"), aimPoint: aim, status: GroupStatus(rawValue: r.string("status")!) ?? .open,
+            expectedShots: r.int("expected_shots"), fireType: r.string("fire_type").flatMap(FireType.init(storageKey:)),
+            timeLimit: r.double("time_limit_s"), aimPoint: aim, status: GroupStatus(rawValue: r.string("status")!) ?? .open,
             startedAt: r.date("started_at")!, createdAt: r.date("created_at")!, notes: r.string("notes")
         )
+    }
+
+    /// Each course of fire recorded on any group, standard kinds first, then custom
+    /// labels in alphabetical order.
+    public func fireTypesUsed() throws -> [FireType] {
+        let used = try db.query("SELECT DISTINCT fire_type FROM shot_group WHERE fire_type IS NOT NULL")
+            .compactMap { $0.string("fire_type").flatMap(FireType.init(storageKey:)) }
+        let standard = FireType.standard.filter(used.contains)
+        let custom = used.filter(\.isCustom).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        return standard + custom
     }
 
     public func setGroupStatus(_ id: GroupID, _ status: GroupStatus) throws {

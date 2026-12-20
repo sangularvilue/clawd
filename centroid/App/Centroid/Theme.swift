@@ -188,6 +188,86 @@ struct DistanceField: View {
     }
 }
 
+/// A course of fire and its time limit: a standard kind, a label used before, or a new one.
+struct FireTypeFields: View {
+    @Binding var fireType: FireType?
+    @Binding var timeLimit: TimeInterval?
+    /// Standard kinds, then custom labels already in use.
+    let choices: [FireType]
+    @State private var typingOther = false
+    @State private var otherName = ""
+
+    private enum Choice: Hashable { case unset, kind(FireType), other }
+
+    private var options: [FireType] {
+        guard let fireType, !choices.contains(fireType) else { return choices }
+        return choices + [fireType]
+    }
+
+    private var selection: Binding<Choice> {
+        Binding(
+            get: { typingOther ? .other : (fireType.map { Choice.kind($0) } ?? .unset) },
+            set: { choice in
+                switch choice {
+                case .unset:
+                    typingOther = false
+                    fireType = nil
+                case .kind(let t):
+                    typingOther = false
+                    fireType = t
+                case .other:
+                    typingOther = true
+                    otherName = ""
+                    fireType = nil
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Picker("Course of fire", selection: selection) {
+            Text("Not set").tag(Choice.unset)
+            ForEach(options, id: \.storageKey) { t in
+                Text(t.label).tag(Choice.kind(t))
+            }
+            Text("Other…").tag(Choice.other)
+        }
+        if typingOther {
+            TextField("Label, such as Sustained", text: $otherName)
+                .textInputAutocapitalization(.words)
+                .onChange(of: otherName) { _, name in
+                    fireType = FireType(named: name, matching: choices)
+                }
+        }
+        SecondsField(seconds: $timeLimit)
+    }
+}
+
+/// A time limit in seconds. Empty means none.
+struct SecondsField: View {
+    @Binding var seconds: TimeInterval?
+    @State private var text = ""
+
+    var body: some View {
+        LabeledContent("Time limit") {
+            HStack(spacing: 4) {
+                TextField("None", text: $text)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                Text("s").foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Time limit in seconds")
+        .onAppear { text = seconds.map { DistanceField.number($0) } ?? "" }
+        .onChange(of: text) { _, value in
+            let parsed = Double(value.replacingOccurrences(of: ",", with: "."))
+            seconds = parsed.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+        }
+    }
+}
+
 /// An optional whole number. Empty means not recorded.
 struct OptionalNumberField: View {
     let title: String

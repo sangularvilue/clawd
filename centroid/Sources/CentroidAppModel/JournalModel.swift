@@ -7,6 +7,8 @@ public struct GroupRow: Identifiable, Hashable, Sendable {
     public let firearmLabel: String
     public let setup: StatusLabel
     public let distance: String
+    /// "Timed fire · 20 s", when recorded.
+    public let fire: String?
     public let status: StatusLabel
     /// "5 shots · 12.4 mm mean radius", or what is missing.
     public let summary: String
@@ -24,6 +26,8 @@ public struct JournalEntry: Identifiable, Hashable, Sendable {
     /// Distinct distances and setup names, as badges.
     public let distanceBadges: [String]
     public let setupBadges: [String]
+    /// Distinct courses of fire, such as "Slow fire" and "Rapid fire".
+    public let fireBadges: [String]
     public var id: SessionID { session.id }
 }
 
@@ -42,14 +46,14 @@ public final class JournalModel {
         entries = (app.read { store in try store.sessions().map { try Self.entry($0, store: store) } } ?? [])
     }
 
-    /// Matches firearm, setup, distance, ammunition, location, notes and date.
+    /// Matches firearm, setup, distance, course of fire, ammunition, location, notes and date.
     public var filtered: [JournalEntry] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return entries }
         return entries.filter { e in
             var haystack = [e.session.venue ?? "", e.session.notes ?? "", Format.day.string(from: e.session.startedAt)]
-            haystack += e.distanceBadges + e.setupBadges
-            for row in e.groups { haystack += [row.firearmLabel, row.group.ammunition ?? "", row.group.notes ?? ""] }
+            haystack += e.distanceBadges + e.setupBadges + e.fireBadges
+            for row in e.groups { haystack += [row.firearmLabel, row.fire ?? "", row.group.ammunition ?? "", row.group.notes ?? ""] }
             return haystack.contains { $0.lowercased().contains(q) }
         }
     }
@@ -77,10 +81,12 @@ public final class JournalModel {
         for g in groups { let d = Format.distance(g.distance); if g.distance != nil && !distances.contains(d) { distances.append(d) } }
         var setups: [String] = []
         for r in rows where !setups.contains(r.setup.text) { setups.append(r.setup.text) }
+        var fires: [String] = []
+        for g in groups { if let t = g.fireType?.label, !fires.contains(t) { fires.append(t) } }
         return JournalEntry(
             session: s, groups: rows, photoCount: captures.count,
             unresolvedPhotos: captures.filter { $0.review != .reviewed }.count,
-            distanceBadges: distances, setupBadges: setups
+            distanceBadges: distances, setupBadges: setups, fireBadges: fires
         )
     }
 
@@ -101,7 +107,7 @@ public final class JournalModel {
         return GroupRow(
             group: g, firearmLabel: card.firearmLabel ?? "Unassigned",
             setup: Format.setup(g.setup, revision: card.setup),
-            distance: Format.distance(g.distance), status: Format.status(g.status),
+            distance: Format.distance(g.distance), fire: Format.fire(g.fireType, limit: g.timeLimit), status: Format.status(g.status),
             summary: parts.joined(separator: " · "),
             score: card.score.map { s in "\(s.total)\(s.xCount > 0 ? " · \(s.xCount)X" : "")\(s.isComplete ? "" : "+")" },
             previewMediaID: preview

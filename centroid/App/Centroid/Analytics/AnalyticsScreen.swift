@@ -78,6 +78,17 @@ struct AnalyticsScreen: View {
                     }
                 }
             }
+            if !model.fireTypes.isEmpty {
+                Picker("Course of fire", selection: Binding(
+                    get: { model.filters.fireTypeKey },
+                    set: { model.filters.fireTypeKey = $0; model.refresh() }
+                )) {
+                    Text("Any course of fire").tag(String?.none)
+                    ForEach(model.fireTypes, id: \.key) { t in
+                        Text(t.label).tag(Optional(t.key))
+                    }
+                }
+            }
         } footer: {
             Text("Comparisons stay at one distance. Groups with an unknown distance are never charted.")
         }

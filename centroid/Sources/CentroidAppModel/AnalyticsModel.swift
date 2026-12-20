@@ -33,11 +33,14 @@ public struct AnalyticsFilters: Hashable, Codable, Sendable {
     public var distanceKey: Int?
     public var firearmID: FirearmID?
     public var combinationKey: String?
+    /// A course of fire's storage key, such as "rapid". Nil compares every course of fire.
+    public var fireTypeKey: String?
 
-    public init(distanceKey: Int? = nil, firearmID: FirearmID? = nil, combinationKey: String? = nil) {
+    public init(distanceKey: Int? = nil, firearmID: FirearmID? = nil, combinationKey: String? = nil, fireTypeKey: String? = nil) {
         self.distanceKey = distanceKey
         self.firearmID = firearmID
         self.combinationKey = combinationKey
+        self.fireTypeKey = fireTypeKey
     }
 }
 
@@ -55,6 +58,8 @@ public final class AnalyticsModel {
     /// Groups at this distance with fewer than two located shots: counted, not charted for spread.
     public private(set) var tooFewToMeasure = 0
     public private(set) var combinations: [(key: String, name: String)] = []
+    /// Courses of fire recorded at this distance, for the fire filter.
+    public private(set) var fireTypes: [(key: String, label: String)] = []
 
     public init(app: AppModel, filters: AnalyticsFilters = AnalyticsFilters()) {
         self.app = app
@@ -74,7 +79,7 @@ public final class AnalyticsModel {
             filters.distanceKey = distanceOptions.max { $0.groupCount < $1.groupCount }?.id
         }
         guard let distance = selectedDistance else {
-            points = []; impacts = []; excluded = nil; tooFewToMeasure = 0; combinations = []
+            points = []; impacts = []; excluded = nil; tooFewToMeasure = 0; combinations = []; fireTypes = []
             return
         }
         var pool = all
@@ -89,8 +94,16 @@ public final class AnalyticsModel {
         combinations = seen.map { (key: $0.key, name: $0.value) }.sorted { $0.name < $1.name }
         if let key = filters.combinationKey, seen[key] == nil { filters.combinationKey = nil }
 
-        let filtered = filters.combinationKey.map { GroupFilter.combination($0, at: distance, pool, revisions: revisions) }
+        // Courses of fire seen at this distance, standard kinds first.
+        let atDistance = GroupFilter.at(distance, pool).included
+        let usedFire = Set(atDistance.compactMap(\.fireType))
+        let customFire = usedFire.filter(\.isCustom).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        fireTypes = (FireType.standard.filter(usedFire.contains) + customFire).map { (key: $0.storageKey, label: $0.label) }
+        if let key = filters.fireTypeKey, !fireTypes.contains(where: { $0.key == key }) { filters.fireTypeKey = nil }
+
+        var filtered = filters.combinationKey.map { GroupFilter.combination($0, at: distance, pool, revisions: revisions) }
             ?? GroupFilter.at(distance, pool)
+        if let fire = filters.fireTypeKey.flatMap(FireType.init(storageKey:)) { filtered = GroupFilter.fireType(fire, filtered) }
         excluded = filtered
 
         var newPoints: [TrendPoint] = []
@@ -134,6 +147,8 @@ public final class AnalyticsModel {
         if e.excludedUnknownDistance > 0 { notes.append("\(Format.groups(e.excludedUnknownDistance)) with no recorded distance") }
         if e.excludedOtherDistance > 0 { notes.append("\(Format.groups(e.excludedOtherDistance)) at other distances or setups") }
         if e.excludedUnknownOrMixedSetup > 0 { notes.append("\(Format.groups(e.excludedUnknownOrMixedSetup)) with unknown or mixed setups") }
+        if e.excludedUnknownFireType > 0 { notes.append("\(Format.groups(e.excludedUnknownFireType)) with no course of fire recorded") }
+        if e.excludedOtherFireType > 0 { notes.append("\(Format.groups(e.excludedOtherFireType)) shot under another course of fire") }
         if tooFewToMeasure > 0 { notes.append("\(Format.groups(tooFewToMeasure)) with fewer than two located shots (no spread)") }
         return notes
     }

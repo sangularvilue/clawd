@@ -7,18 +7,27 @@ public struct CaptureDefaults: Hashable, Codable, Sendable {
     public var distance: ShootingDistance?
     public var ammunition: String?
     public var expectedShots: Int?
+    /// Slow, timed or rapid fire, or the shooter's own label.
+    public var fireType: FireType?
+    /// Seconds allowed for the string, when the course of fire has a limit. Zero or less means none.
+    public var timeLimit: TimeInterval? {
+        didSet { if let t = timeLimit, !(t > 0 && t.isFinite) { timeLimit = nil } }
+    }
 
-    public init(firearmID: FirearmID? = nil, distance: ShootingDistance? = nil, ammunition: String? = nil, expectedShots: Int? = nil) {
+    public init(firearmID: FirearmID? = nil, distance: ShootingDistance? = nil, ammunition: String? = nil, expectedShots: Int? = nil,
+                fireType: FireType? = nil, timeLimit: TimeInterval? = nil) {
         self.firearmID = firearmID
         self.distance = distance
         self.ammunition = ammunition
         self.expectedShots = expectedShots
+        self.fireType = fireType
+        self.timeLimit = timeLimit.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
     }
 }
 
 public struct Chip: Identifiable, Hashable, Sendable {
     public enum Kind: String, Sendable, Identifiable {
-        case firearm, setup, distance, ammunition, shots, location
+        case firearm, setup, distance, fire, ammunition, shots, location
         public var id: String { rawValue }
     }
     public let kind: Kind
@@ -70,7 +79,8 @@ public final class SessionFlow {
     public init(app: AppModel) {
         self.app = app
         let suggested = app.read { try $0.suggestedDefaults() } ?? nil
-        defaults = CaptureDefaults(firearmID: suggested?.firearmID, distance: suggested?.distance, ammunition: suggested?.ammunition)
+        defaults = CaptureDefaults(firearmID: suggested?.firearmID, distance: suggested?.distance, ammunition: suggested?.ammunition,
+                                   fireType: suggested?.fireType, timeLimit: suggested?.timeLimit)
         if let open = app.openSession { resume(open) }
     }
 
@@ -78,11 +88,15 @@ public final class SessionFlow {
         session = s
         refresh()
         if let last = groups.last {
-            // Keep the current setup and distance for the next group.
+            // Keep the current setup, distance and course of fire for the next group.
             defaults.firearmID = last.firearmID ?? defaults.firearmID
             defaults.distance = last.distance ?? defaults.distance
             defaults.ammunition = last.ammunition ?? defaults.ammunition
             defaults.expectedShots = last.expectedShots ?? defaults.expectedShots
+            if last.fireType != nil || last.timeLimit != nil {
+                defaults.fireType = last.fireType
+                defaults.timeLimit = last.timeLimit
+            }
         }
     }
 
@@ -106,6 +120,8 @@ public final class SessionFlow {
             Chip(kind: .firearm, title: "Firearm", value: firearm?.displayName ?? "Unassigned", isSet: firearm != nil),
             Chip(kind: .setup, title: "Setup", value: setup?.name ?? (firearm == nil ? "—" : "Not recorded"), isSet: setup != nil),
             Chip(kind: .distance, title: "Distance", value: Format.distance(defaults.distance), isSet: defaults.distance != nil),
+            Chip(kind: .fire, title: "Fire", value: Format.fire(defaults.fireType, limit: defaults.timeLimit) ?? "Not set",
+                 isSet: defaults.fireType != nil || defaults.timeLimit != nil),
             Chip(kind: .ammunition, title: "Ammunition", value: defaults.ammunition ?? "Not set", isSet: defaults.ammunition != nil),
             Chip(kind: .shots, title: "Shots", value: defaults.expectedShots.map(String.init) ?? "Not set", isSet: defaults.expectedShots != nil),
             Chip(kind: .location, title: "Location", value: (session == nil ? pendingVenue : session?.venue) ?? "None",
@@ -142,7 +158,7 @@ public final class SessionFlow {
         let d = defaults
         let result: (ShotGroup, Capture)? = app.perform { store in
             let g = try store.recordGroup(session: s.id, firearm: d.firearmID, distance: d.distance, ammunition: d.ammunition?.nilIfBlank,
-                                          expectedShots: d.expectedShots, startedAt: time)
+                                          expectedShots: d.expectedShots, fireType: d.fireType, timeLimit: d.timeLimit, startedAt: time)
             let c = try store.ingestPhoto(data, source: source, capturedAt: capturedAt, session: s.id, groups: [g.id])
             return (try store.group(g.id) ?? g, c)
         }
@@ -160,7 +176,8 @@ public final class SessionFlow {
         let d = defaults
         let g: ShotGroup? = app.perform { store in
             let g = try store.recordGroup(session: s.id, firearm: d.firearmID, distance: d.distance, ammunition: d.ammunition?.nilIfBlank,
-                                          expectedShots: d.expectedShots, startedAt: capture.capturedAt ?? capture.importedAt)
+                                          expectedShots: d.expectedShots, fireType: d.fireType, timeLimit: d.timeLimit,
+                                          startedAt: capture.capturedAt ?? capture.importedAt)
             try store.linkCapture(capture.id, to: g.id)
             return g
         }

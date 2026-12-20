@@ -37,6 +37,25 @@ public enum Format {
 
     public static func rounds(_ count: RoundCount) -> String { count.recordedDescription }
 
+    /// "20 s", "1.5 s", "2 min 30 s", "10 min".
+    public static func timeLimit(_ seconds: TimeInterval?) -> String {
+        guard let seconds, seconds > 0 else { return "No time limit" }
+        let whole = seconds.rounded()
+        guard abs(seconds - whole) < 0.001, whole >= 60 else { return String(format: "%g s", seconds) }
+        let m = Int(whole) / 60, s = Int(whole) % 60
+        return s == 0 ? "\(m) min" : "\(m) min \(s) s"
+    }
+
+    /// "Timed fire · 20 s", "Rapid fire", "20 s limit", or nil when neither is recorded.
+    public static func fire(_ type: FireType?, limit: TimeInterval?) -> String? {
+        switch (type, limit) {
+        case (nil, nil): nil
+        case (let t?, nil): t.label
+        case (nil, let l?): "\(timeLimit(l)) limit"
+        case (let t?, let l?): "\(t.label) · \(timeLimit(l))"
+        }
+    }
+
     public static func sinceCleaning(_ s: SinceCleaning) -> String { s.description }
 
     public static func lastCleaning(_ s: SinceCleaning, formatter: DateFormatter = Format.day) -> String {

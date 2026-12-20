@@ -34,7 +34,7 @@ extension CentroidStore {
     /// Groups a photo belongs to.
     public func groups(capture: CaptureID) throws -> [ShotGroup] {
         try db.query(
-            "SELECT shot_group.* FROM shot_group JOIN group_capture ON group_capture.group_id = shot_group.id WHERE group_capture.capture_id = ? ORDER BY started_at",
+            "SELECT shot_group.* FROM shot_group JOIN group_capture ON group_capture.group_id = shot_group.id WHERE group_capture.capture_id = ? ORDER BY shot_group.started_at, shot_group.created_at, shot_group.rowid",
             capture.uuid
         ).map(group)
     }
@@ -71,12 +71,17 @@ extension CentroidStore {
         return g
     }
 
-    /// Edits details that are not equipment history: ammunition, expected shots, aim point, bull, notes.
+    /// Edits details that are not equipment history: ammunition, expected shots, course of
+    /// fire and time limit, aim point, bull, notes.
     public func updateGroupDetails(_ g: ShotGroup) throws {
         let changed = try db.transaction {
             try db.run(
-                "UPDATE shot_group SET ammunition = ?, expected_shots = ?, aim_x = ?, aim_y = ?, bull_id = ?, notes = ? WHERE id = ?",
-                g.ammunition, g.expectedShots, g.aimPoint?.x, g.aimPoint?.y, g.bullID?.uuid, g.notes, g.id.uuid
+                """
+                UPDATE shot_group SET ammunition = ?, expected_shots = ?, fire_type = ?, time_limit_s = ?,
+                    aim_x = ?, aim_y = ?, bull_id = ?, notes = ? WHERE id = ?
+                """,
+                g.ammunition, g.expectedShots, g.fireType?.storageKey, g.timeLimit,
+                g.aimPoint?.x, g.aimPoint?.y, g.bullID?.uuid, g.notes, g.id.uuid
             )
         }
         if changed == 0 { throw StoreError.notFound("group \(g.id)") }

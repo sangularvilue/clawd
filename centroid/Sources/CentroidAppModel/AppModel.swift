@@ -35,6 +35,11 @@ public final class AppModel {
         reload()
     }
 
+    /// Courses of fire to offer: the standard kinds, then custom labels already in use.
+    public var fireTypeChoices: [FireType] {
+        FireType.standard + ((read { try $0.fireTypesUsed() } ?? []).filter(\.isCustom))
+    }
+
     public var now: Date { clock() }
 
     public func reload() {

@@ -111,6 +111,10 @@ public struct ShotGroup: Identifiable, Hashable, Codable, Sendable {
     public var ammunition: String?
     /// Shots the user says were fired at this group, when known.
     public var expectedShots: Int?
+    /// Slow, timed or rapid fire, or the shooter's own label.
+    public var fireType: FireType?
+    /// The string's time limit in seconds, when the course of fire has one.
+    public var timeLimit: TimeInterval?
     /// The chosen aim point, kept apart from the printed scoring center.
     public var aimPoint: TargetPoint?
     public var status: GroupStatus
@@ -129,6 +133,8 @@ public struct ShotGroup: Identifiable, Hashable, Codable, Sendable {
         distance: ShootingDistance?,
         ammunition: String? = nil,
         expectedShots: Int? = nil,
+        fireType: FireType? = nil,
+        timeLimit: TimeInterval? = nil,
         aimPoint: TargetPoint? = nil,
         status: GroupStatus = .open,
         startedAt: Date,
@@ -144,6 +150,8 @@ public struct ShotGroup: Identifiable, Hashable, Codable, Sendable {
         self.distance = distance
         self.ammunition = ammunition
         self.expectedShots = expectedShots
+        self.fireType = fireType
+        self.timeLimit = timeLimit
         self.aimPoint = aimPoint
         self.status = status
         self.startedAt = startedAt

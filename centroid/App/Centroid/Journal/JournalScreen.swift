@@ -134,6 +134,11 @@ struct JournalEntryRow: View {
                 ForEach(entry.distanceBadges, id: \.self) { BadgeTag(text: $0, symbol: "ruler") }
                 ForEach(entry.setupBadges, id: \.self) { BadgeTag(text: $0, symbol: "wrench.and.screwdriver") }
             }
+            if !entry.fireBadges.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(entry.fireBadges, id: \.self) { BadgeTag(text: $0, symbol: "timer") }
+                }
+            }
             if entry.unresolvedPhotos > 0 {
                 StatusBadge(status: StatusLabel(text: "\(entry.unresolvedPhotos) to review", symbol: "exclamationmark.circle", tone: .attention))
             }
@@ -200,6 +205,7 @@ struct GroupRowView: View {
                     BadgeTag(text: row.distance, symbol: "ruler")
                     BadgeTag(text: row.setup.text, symbol: row.setup.symbol)
                 }
+                if let fire = row.fire { BadgeTag(text: fire, symbol: "timer") }
                 StatusBadge(status: row.status)
             }
         }

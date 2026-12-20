@@ -3,7 +3,7 @@ import Foundation
 /// Ordered migrations. Each runs once, inside a transaction, and bumps `user_version`.
 /// Never edit a shipped migration: add a new one.
 enum Schema {
-    static let migrations: [String] = [v1]
+    static let migrations: [String] = [v1, v2]
 
     /// Tables in an order that satisfies foreign keys, for backup and restore.
     static let tables: [String] = [
@@ -339,5 +339,14 @@ enum Schema {
         completed_at REAL NOT NULL,
         PRIMARY KEY (job_id, source_key)
     );
+    """
+
+    /// Course of fire per group: slow, timed, rapid or a custom label, and an optional
+    /// time limit. Groups recorded before this migration have neither.
+    static let v2 = """
+    ALTER TABLE shot_group ADD COLUMN fire_type TEXT
+        CHECK (fire_type IS NULL OR fire_type IN ('slow', 'timed', 'rapid') OR fire_type GLOB 'custom:?*');
+    ALTER TABLE shot_group ADD COLUMN time_limit_s REAL
+        CHECK (time_limit_s IS NULL OR time_limit_s > 0);
     """
 }

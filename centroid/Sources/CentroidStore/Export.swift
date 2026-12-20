@@ -26,7 +26,7 @@ extension CentroidStore {
         var groups = CSV(header: [
             "group_id", "session_id", "session_started_at_utc", "group_started_at_utc", "firearm_id", "firearm_label",
             "setup_state", "setup_revision_id", "setup_name", "setup_combination_key", "setup_components",
-            "distance_entered", "distance_unit", "distance_m", "ammunition", "expected_shots",
+            "distance_entered", "distance_unit", "distance_m", "ammunition", "expected_shots", "fire_type", "time_limit_s",
             "located", "unlocated", "confirmed_misses", "pending_review", "count_discrepancy",
             "center_x_mm", "center_y_mm", "mean_radius_mm", "extreme_spread_mm", "sd_x_mm", "sd_y_mm",
             "score", "x_count", "score_complete", "ambiguous_marks", "target_code", "target_version", "rule_id", "rule_version",
@@ -51,7 +51,7 @@ extension CentroidStore {
                 card.setup?.combinationKey ?? "",
                 card.setup?.items.map { "\($0.slot.rawValue)=\($0.state.rawValue):\($0.label)" }.joined(separator: "; ") ?? "",
                 g.distance.map { String($0.enteredValue) } ?? "", g.distance?.unit.rawValue ?? "", n(g.distance?.meters),
-                g.ammunition ?? "", i(g.expectedShots),
+                g.ammunition ?? "", i(g.expectedShots), g.fireType?.label ?? "", n(g.timeLimit),
                 String(e.located), String(e.unlocated), String(e.confirmedMisses), String(e.pending), i(e.countDiscrepancy),
                 n(m?.center?.x), n(m?.center?.y), n(m?.meanRadius), n(m?.extremeSpread), n(m?.horizontalSD), n(m?.verticalSD),
                 i(card.score?.total), i(card.score?.xCount), card.score.map { $0.isComplete ? "yes" : "no" } ?? "",

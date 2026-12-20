@@ -39,11 +39,12 @@ a dated reminder. Denying any of them leaves the rest working.
 swift test
 ```
 
-86 tests in 16 suites, on Linux or macOS. They cover the spec's acceptance gates and
+97 tests in 18 suites, on Linux or macOS. They cover the spec's acceptance gates and
 regression tests, and every screen model: capture and session close, marking with undo,
 template and sheet-corner calibration, corrections and undo, journal search, analytics
-exclusions, care visits, reminders, archive, private details, the privacy lock, CSV export,
-backup and restore, and the printable PDF.
+exclusions, course-of-fire tags, care visits, reminders, archive, private details, the
+privacy lock, CSV export, backup and restore, migration from an earlier schema, and the
+printable PDF.
 
 ## Status
 
@@ -65,9 +66,9 @@ template codes, and official scores kept separate from estimates.
 | Tab | What it does | Model |
 | :- | :- | :- |
 | Today | Empty-state "Scan a target" / "Add a firearm"; resume; review queue; upcoming care | `TodayModel` |
-| Journal | Sessions by month with photo previews, distance and setup badges; search; batch import from Photos; CSV export | `JournalModel` |
-| Scan | Defaults as chips, one tap to start; camera with framing guide; Photos picker; setup strip; "Saved · safe to close"; setup change with scope and preview; session close | `SessionFlow` |
-| Analytics | One distance at a time; mean-radius trend with tap-to-open; scores; shot distribution on a fixed square scale; excluded counts | `AnalyticsModel` |
+| Journal | Sessions by month with photo previews, distance, setup and course-of-fire badges; search; batch import from Photos; CSV export | `JournalModel` |
+| Scan | Defaults as chips (firearm, setup, distance, course of fire, ammunition, shots, location), one tap to start; camera with framing guide; Photos picker; setup strip; "Saved · safe to close"; setup change with scope and preview; session close | `SessionFlow` |
+| Analytics | One distance at a time, optionally one course of fire; mean-radius trend with tap-to-open; scores; shot distribution on a fixed square scale; excluded counts | `AnalyticsModel` |
 | Collection | Firearm gallery and accessories; firearm detail with counters that open their records, setup, care, reminders, photos, masked private details, history, archive | `CollectionModel`, `FirearmDetailModel` |
 
 Marking (`MarkingModel`): tap to add numbered marks, drag to move with a magnified inset so
@@ -110,6 +111,7 @@ photos re-encoded without EXIF or GPS, and a Keychain field key that never leave
 | §06 No physical measurement until calibrated; transform stored | `MarkingModel`, `CalibrationDraft` | `uncalibratedMarksCountShotsButMeasureNothing`, `paperCornerCalibrationIsRestoredOnReopen` |
 | §06 Letter and A4 PDFs with registration marks, scale bar, code | `TemplatePDF` | `templatePDFIsAValidOnePageDocumentAtActualSize` |
 | §09 Lock, app-switcher cover | `PrivacyLock` | `privacyLockObscuresAndRelocksAfterTimeout` |
+| Course of fire per target (slow, timed, rapid, custom; time limit) | `FireType`, `ShotGroup.fireType`, `Schema.v2`, `GroupFilter.fireType` | `migratesVersionOne`, `fireTypeShowsAsAChipAndCarriesForward`, `analyticsFiltersByCourseOfFireAndCountsWhatItLeavesOut` |
 
 The tests were checked by injecting bugs (scorecards reading the live firearm name, partial
 cleanings resetting the clock, import jobs not resuming, groups pinning the latest setup,
@@ -147,3 +149,11 @@ historical conflicts ignored, population SD, CSV header drift). Every one makes 
     photos again after an interruption resumes the job instead of importing twice.
 11. **Notifications** cover dated reminders only and say "A maintenance reminder is due."
     Round-count reminders show in Today when due.
+12. **Course of fire** is a tag on each group (target): slow, timed or rapid fire, or the
+    shooter's own label ("Sustained", "Stage 3"), with an optional time limit in seconds.
+    It is not equipment history, so retagging never touches the pinned setup and is not a
+    setup change. Typed labels that name a standard kind become that kind, and a custom
+    label typed in another case takes the spelling already used, so one tag is never split
+    in two. It carries to the next target like distance does. In Analytics it narrows the
+    series, and groups left out for having no course of fire, or another one, are counted
+    on separate lines. Groups recorded before the tag existed have none.

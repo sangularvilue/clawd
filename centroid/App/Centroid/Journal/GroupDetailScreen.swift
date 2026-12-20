@@ -8,6 +8,7 @@ struct GroupDetailScreen: View {
     @State private var model: GroupDetailModel
     @State private var editingDistance = false
     @State private var editingDetails = false
+    @State private var editingFire = false
 
     init(app: AppModel, groupID: GroupID) {
         _model = State(initialValue: GroupDetailModel(app: app, groupID: groupID))
@@ -36,6 +37,10 @@ struct GroupDetailScreen: View {
                     setupRow(card)
                     Button { editingDistance = true } label: {
                         ValueRow(label: "Distance", value: Format.distance(card.group.distance))
+                    }
+                    .foregroundStyle(.primary)
+                    Button { editingFire = true } label: {
+                        ValueRow(label: "Course of fire", value: Format.fire(card.group.fireType, limit: card.group.timeLimit) ?? "Not recorded")
                     }
                     .foregroundStyle(.primary)
                     Button { editingDetails = true } label: {
@@ -92,6 +97,11 @@ struct GroupDetailScreen: View {
         .sheet(isPresented: $editingDistance) {
             if let g = model.group {
                 DistanceSheet(initial: g.distance) { model.setDistance($0) }
+            }
+        }
+        .sheet(isPresented: $editingFire) {
+            if let g = model.group {
+                FireSheet(group: g, choices: app.fireTypeChoices) { model.setFire($0, timeLimit: $1) }
             }
         }
         .sheet(isPresented: $editingDetails) {
@@ -265,6 +275,41 @@ struct DistanceSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save") { save(distance); dismiss() } }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// Tags one group with its course of fire. Not equipment history, so the setup is untouched.
+struct FireSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let choices: [FireType]
+    let save: (FireType?, TimeInterval?) -> Void
+    @State private var fireType: FireType?
+    @State private var timeLimit: TimeInterval?
+
+    init(group: ShotGroup, choices: [FireType], save: @escaping (FireType?, TimeInterval?) -> Void) {
+        self.choices = choices
+        self.save = save
+        _fireType = State(initialValue: group.fireType)
+        _timeLimit = State(initialValue: group.timeLimit)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    FireTypeFields(fireType: $fireType, timeLimit: $timeLimit, choices: choices)
+                } footer: {
+                    Text("Used to find and compare groups. Nothing is scored against it.")
+                }
+            }
+            .navigationTitle("Course of fire")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(fireType, timeLimit); dismiss() } }
             }
         }
         .presentationDetents([.medium])

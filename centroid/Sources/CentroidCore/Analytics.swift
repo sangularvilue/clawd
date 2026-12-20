@@ -7,8 +7,14 @@ public struct FilteredGroups: Hashable, Sendable {
     public let excludedUnknownDistance: Int
     public let excludedOtherDistance: Int
     public let excludedUnknownOrMixedSetup: Int
+    /// Left out by a course-of-fire filter because none was recorded.
+    public var excludedUnknownFireType = 0
+    /// Left out by a course-of-fire filter because another was recorded.
+    public var excludedOtherFireType = 0
 
-    public var excluded: Int { excludedUnknownDistance + excludedOtherDistance + excludedUnknownOrMixedSetup }
+    public var excluded: Int {
+        excludedUnknownDistance + excludedOtherDistance + excludedUnknownOrMixedSetup + excludedUnknownFireType + excludedOtherFireType
+    }
 }
 
 public enum GroupFilter {
@@ -34,5 +40,21 @@ public enum GroupFilter {
             if r.combinationKey == key { included.append(g) } else { other += 1 }
         }
         return FilteredGroups(included: included, excludedUnknownDistance: byDistance.excludedUnknownDistance, excludedOtherDistance: other, excludedUnknownOrMixedSetup: unknownSetup)
+    }
+
+    /// Narrows a filtered set to one course of fire. Groups with none recorded are
+    /// counted apart from groups shot under another.
+    public static func fireType(_ type: FireType, _ filtered: FilteredGroups) -> FilteredGroups {
+        var result = filtered
+        var included: [ShotGroup] = []
+        for g in filtered.included {
+            guard let t = g.fireType else { result.excludedUnknownFireType += 1; continue }
+            if t == type { included.append(g) } else { result.excludedOtherFireType += 1 }
+        }
+        return FilteredGroups(
+            included: included, excludedUnknownDistance: result.excludedUnknownDistance,
+            excludedOtherDistance: result.excludedOtherDistance, excludedUnknownOrMixedSetup: result.excludedUnknownOrMixedSetup,
+            excludedUnknownFireType: result.excludedUnknownFireType, excludedOtherFireType: result.excludedOtherFireType
+        )
     }
 }

@@ -112,6 +112,15 @@ public final class GroupDetailModel {
         app.perform { try $0.updateGroupDetails(g) }
         refresh()
     }
+
+    /// Tags the group with its course of fire. Not equipment history, so no setup changes.
+    public func setFire(_ type: FireType?, timeLimit: TimeInterval?) {
+        guard var g = group else { return }
+        g.fireType = type
+        g.timeLimit = timeLimit.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+        app.perform { try $0.updateGroupDetails(g) }
+        refresh()
+    }
 }
 
 /// Locks the journal behind Face ID or the device passcode and hides it in the app switcher.

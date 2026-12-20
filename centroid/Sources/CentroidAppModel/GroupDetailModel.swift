@@ -70,7 +70,7 @@ public final class GroupDetailModel {
     /// The marked observations of the accepted result, numbered as on the photo.
     public var numberedMarks: [(number: Int, observation: ShotObservation, label: String)] {
         guard let card else { return [] }
-        return card.observations.filter { $0.kind == .hit }.enumerated().map { i, o in
+        return card.marks.enumerated().map { i, o in
             (i + 1, o, Format.markLabel(number: i + 1, target: o.target, count: o.count))
         }
     }

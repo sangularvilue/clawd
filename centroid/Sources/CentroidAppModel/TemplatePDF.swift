@@ -12,34 +12,29 @@ public enum TemplatePDF {
         let (w, h) = t.paper.size
         var c = Canvas(pageHeightMM: h)
 
-        // Bull: the black aiming area covers rings 7 to 10.
+        // Bull, from the same design the hole detector reads.
+        let design = t.bull.design
         for (index, center) in t.bullCenters.enumerated() {
-            let rings = t.bull.rings
-            let blackRadius = rings.first { $0.value == 7 }?.outerRadiusMM ?? rings.last!.outerRadiusMM / 2
-            for ring in rings.reversed() where ring.outerRadiusMM > blackRadius {
-                c.circle(center.x, center.y, ring.outerRadiusMM, fill: false, gray: 0, width: 0.3)
+            for line in design.lines where !line.light {
+                c.circle(center.x, center.y, line.radiusMM, fill: false, gray: 0, width: line.widthMM)
             }
-            c.circle(center.x, center.y, blackRadius, fill: true, gray: 0, width: 0)
-            for ring in rings where ring.outerRadiusMM < blackRadius {
-                c.circle(center.x, center.y, ring.outerRadiusMM, fill: false, gray: 1, width: 0.3)
+            if let black = design.blackRadiusMM { c.circle(center.x, center.y, black, fill: true, gray: 0, width: 0) }
+            for line in design.lines where line.light {
+                c.circle(center.x, center.y, line.radiusMM, fill: false, gray: 1, width: line.widthMM)
             }
-            if let x = t.bull.xRadiusMM { c.circle(center.x, center.y, x, fill: false, gray: 1, width: 0.2) }
-            // Ring values to the right of center, in each band.
-            var inner = 0.0
-            for ring in rings {
-                let mid = (inner + ring.outerRadiusMM) / 2
-                inner = ring.outerRadiusMM
-                guard ring.value < 10 else { continue }
-                c.text("\(ring.value)", x: center.x + mid - 1, y: center.y + 1.2, size: 7, gray: ring.outerRadiusMM <= blackRadius ? 1 : 0)
+            for label in design.labels {
+                c.text(label.text, x: center.x + label.origin.x, y: center.y - label.origin.y, size: label.sizePt, gray: label.light ? 1 : 0)
             }
-            if t.bullCenters.count > 1 { c.text("\(index + 1)", x: center.x - 2, y: center.y - rings.last!.outerRadiusMM - 3, size: 9, gray: 0) }
+            if t.bullCenters.count > 1 {
+                c.text("\(index + 1)", x: center.x - 2, y: center.y - t.bull.rings.last!.outerRadiusMM - 3, size: 9, gray: 0)
+            }
         }
 
         // Registration marks: a solid disc with a small hollow center, easy to tap precisely.
         for m in t.registrationMarks {
-            c.circle(m.x, m.y, 3, fill: true, gray: 0, width: 0)
-            c.circle(m.x, m.y, 0.7, fill: true, gray: 1, width: 0)
-            c.circle(m.x, m.y, 5, fill: false, gray: 0, width: 0.25)
+            c.circle(m.x, m.y, PrintedTemplate.markDiscRadiusMM, fill: true, gray: 0, width: 0)
+            c.circle(m.x, m.y, PrintedTemplate.markHoleRadiusMM, fill: true, gray: 1, width: 0)
+            c.circle(m.x, m.y, PrintedTemplate.markRingRadiusMM, fill: false, gray: 0, width: 0.25)
         }
 
         // Scale bar with 10 mm ticks.

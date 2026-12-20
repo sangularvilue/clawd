@@ -285,13 +285,17 @@ public struct ShotObservation: Identifiable, Hashable, Codable, Sendable {
     public let kind: ObservationKind
     /// Position in the source photo. Nil for an impact counted but not located.
     public let image: ImagePoint?
-    /// Position on the target. Nil until the photo is calibrated; never invented.
+    /// Position on the target. Nil until the photo is calibrated; never invented. For a
+    /// hole holding several shots it is the hole's center, which is not measured.
     public let target: TargetPoint?
+    /// A detector's confidence, 0 to 1. Nil for marks placed or moved by a person.
     public let confidence: Double?
     public let review: ObservationReview
-    /// Shots represented by this mark, for overlapping impacts counted by hand.
+    /// Shots represented by this mark, for overlapping impacts.
     public let count: Int
-    /// The observation in an earlier photo of the same sheet that this one continues.
+    /// The observation this one continues: the detector proposal it confirms or turns
+    /// down, the mark in an earlier result it corrects, or the same impact in an earlier
+    /// photo of the sheet.
     public let priorObservationID: ObservationID?
 
     public init(id: ObservationID = ObservationID(), analysisID: AnalysisID, kind: ObservationKind = .hit, image: ImagePoint? = nil, target: TargetPoint? = nil, confidence: Double? = nil, review: ObservationReview, count: Int = 1, priorObservationID: ObservationID? = nil) {

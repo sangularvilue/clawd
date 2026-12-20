@@ -89,7 +89,7 @@ public enum Format {
         var text = "Mark \(number)"
         if count > 1 { text += ", \(count) overlapping shots" }
         if let target {
-            text += ", " + offset(target, spoken: true)
+            text += ", " + (count > 1 ? "hole " : "") + offset(target, spoken: true)
         } else {
             text += ", position not measured"
         }
@@ -142,6 +142,7 @@ public enum Format {
 
     /// "5 shots", "1 shot".
     public static func shots(_ n: Int) -> String { n == 1 ? "1 shot" : "\(n) shots" }
+    public static func holes(_ n: Int) -> String { n == 1 ? "1 hole" : "\(n) holes" }
 
     public static func groups(_ n: Int) -> String { n == 1 ? "1 group" : "\(n) groups" }
 }

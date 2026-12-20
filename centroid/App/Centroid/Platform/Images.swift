@@ -36,6 +36,32 @@ enum PhotoFile {
         return UIImage(cgImage: cg)
     }
 
+    /// An upright grayscale copy for the hole detector, no larger than `maxPixel` on its
+    /// long side, with the number of original pixels per pixel of the copy.
+    static func grayscale(_ data: Data, maxPixel: Int = 2000) -> (image: GrayImage, scale: Double)? {
+        guard let size = uprightSize(of: data), let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [String: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+            kCGImageSourceCreateThumbnailWithTransform as String: true,
+            kCGImageSourceShouldCacheImmediately as String: true,
+            kCGImageSourceThumbnailMaxPixelSize as String: maxPixel,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let w = cg.width, h = cg.height
+        var bytes = [UInt8](repeating: 0, count: w * h)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else {
+                return false
+            }
+            context.interpolationQuality = .high
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn, w > 0, let image = GrayImage(width: w, height: h, bytes: bytes) else { return nil }
+        return (image, size.width / Double(w))
+    }
+
     /// When the photo was taken, from its EXIF data, if recorded.
     static func captureDate(of data: Data) -> Date? {
         guard let p = properties(data), let exif = p[kCGImagePropertyExifDictionary as String] as? [String: Any],

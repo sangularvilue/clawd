@@ -34,6 +34,11 @@ public struct PrintedTemplate: Hashable, Codable, Sendable {
         public init(x: Double, y: Double) { self.x = x; self.y = y }
     }
 
+    /// Each registration mark: a solid disc with a small hollow center and a thin outer ring.
+    public static let markDiscRadiusMM = 3.0
+    public static let markHoleRadiusMM = 0.7
+    public static let markRingRadiusMM = 5.0
+
     public var scaleBarLengthMM: Double {
         hypot(scaleBar.end.x - scaleBar.start.x, scaleBar.end.y - scaleBar.start.y)
     }
@@ -153,4 +158,89 @@ extension PrintedTemplate {
     public static let letterSingleBull = singleBull(paper: .letter)
     public static let a4SingleBull = singleBull(paper: .a4)
     public static let catalog: [PrintedTemplate] = [letterSingleBull, a4SingleBull]
+}
+
+/// How a printed bull looks around its center, in target millimeters (y up): where the
+/// paper is bare, where it is inked, and where lines and numbers make it neither.
+/// The PDF is drawn from these numbers and the hole detector reads them, so the two
+/// cannot drift apart.
+public struct TargetDesign: Hashable, Sendable {
+    public struct Line: Hashable, Sendable {
+        public let radiusMM: Double
+        public let widthMM: Double
+        /// A white line drawn over the black aiming area.
+        public let light: Bool
+    }
+
+    public struct Label: Hashable, Sendable {
+        public let text: String
+        /// Left end of the baseline.
+        public let origin: TargetPoint
+        public let sizePt: Double
+        public let light: Bool
+
+        /// The area the glyphs can cover, with a margin for blur.
+        public var box: (minX: Double, maxX: Double, minY: Double, maxY: Double) {
+            let size = sizePt * 25.4 / 72
+            return (origin.x - 0.5, origin.x + 0.62 * size * Double(text.count) + 0.5,
+                    origin.y - 0.5, origin.y + 0.75 * size + 0.5)
+        }
+
+        func contains(_ p: TargetPoint) -> Bool {
+            let b = box
+            return p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY
+        }
+    }
+
+    /// What is printed at a point.
+    public enum Tone: Sendable {
+        case paper, ink
+        /// On or near a line, a label or the edge of the black: neither tone can be expected.
+        case mixed
+    }
+
+    public let blackRadiusMM: Double?
+    public let lines: [Line]
+    public let labels: [Label]
+
+    /// `margin` widens edges and lines to allow for blur and small calibration errors.
+    public func tone(at p: TargetPoint, margin: Double) -> Tone {
+        let r = p.magnitude
+        for line in lines where abs(r - line.radiusMM) <= line.widthMM / 2 + margin { return .mixed }
+        for label in labels where label.contains(p) { return .mixed }
+        guard let black = blackRadiusMM else { return .paper }
+        if abs(r - black) <= margin { return .mixed }
+        return r < black ? .ink : .paper
+    }
+
+    /// Reflectance with no blur: 0 for ink, 1 for bare paper. Nil inside a label.
+    public func reflectance(at p: TargetPoint) -> Double? {
+        let r = p.magnitude
+        for label in labels where label.contains(p) { return nil }
+        for line in lines where abs(r - line.radiusMM) <= line.widthMM / 2 { return line.light ? 1 : 0 }
+        if let black = blackRadiusMM, r < black { return 0 }
+        return 1
+    }
+}
+
+extension RingTarget {
+    /// This app's printed design: black over rings 7 to 10, ring lines 0.3 mm wide,
+    /// and each ring's value printed right of center.
+    public var design: TargetDesign {
+        let black = rings.first { $0.value == 7 }?.outerRadiusMM ?? rings.last!.outerRadiusMM / 2
+        var lines = rings.filter { $0.outerRadiusMM != black }.map {
+            TargetDesign.Line(radiusMM: $0.outerRadiusMM, widthMM: 0.3, light: $0.outerRadiusMM < black)
+        }
+        if let x = xRadiusMM { lines.append(TargetDesign.Line(radiusMM: x, widthMM: 0.2, light: true)) }
+        var labels: [TargetDesign.Label] = []
+        var inner = 0.0
+        for ring in rings {
+            let mid = (inner + ring.outerRadiusMM) / 2
+            inner = ring.outerRadiusMM
+            guard ring.value < 10 else { continue }
+            labels.append(TargetDesign.Label(text: "\(ring.value)", origin: TargetPoint(x: mid - 1, y: -1.2), sizePt: 7,
+                                             light: ring.outerRadiusMM <= black))
+        }
+        return TargetDesign(blackRadiusMM: black, lines: lines, labels: labels)
+    }
 }

@@ -38,9 +38,11 @@ let package = Package(
         // Screen state and intents for the SwiftUI app. Observable, UI-framework free,
         // so every screen's logic is tested on any platform.
         .target(name: "CentroidAppModel", dependencies: ["CentroidStore"]),
-        .testTarget(name: "CentroidMeasureTests", dependencies: ["CentroidMeasure"]),
+        // Synthetic target photos for the detection tests. Not in any product.
+        .target(name: "CentroidTestSupport", dependencies: ["CentroidMeasure"], path: "Tests/CentroidTestSupport"),
+        .testTarget(name: "CentroidMeasureTests", dependencies: ["CentroidMeasure", "CentroidTestSupport"]),
         .testTarget(name: "CentroidCoreTests", dependencies: ["CentroidCore"]),
         .testTarget(name: "CentroidStoreTests", dependencies: ["CentroidStore"]),
-        .testTarget(name: "CentroidAppModelTests", dependencies: ["CentroidAppModel"]),
+        .testTarget(name: "CentroidAppModelTests", dependencies: ["CentroidAppModel", "CentroidTestSupport"]),
     ]
 )

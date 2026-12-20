@@ -13,6 +13,8 @@ struct MarkingLoader: View {
         let capture: Capture
         let image: UIImage
         let size: PixelSize
+        /// A grayscale copy for finding the template and the holes, and original pixels per pixel of it.
+        let gray: (image: GrayImage, scale: Double)?
     }
 
     @State private var loaded: Loaded?
@@ -40,23 +42,26 @@ struct MarkingLoader: View {
             return
         }
         let decoded = await Task.detached(priority: .userInitiated) {
-            (PhotoFile.downsample(data, maxPixel: 3000), PhotoFile.uprightSize(of: data))
+            (PhotoFile.downsample(data, maxPixel: 3000), PhotoFile.uprightSize(of: data), PhotoFile.grayscale(data))
         }.value
         guard let image = decoded.0, let size = decoded.1 else {
             failed = true
             return
         }
-        loaded = Loaded(group: group, capture: capture, image: image, size: size)
+        loaded = Loaded(group: group, capture: capture, image: image, size: size, gray: decoded.2)
     }
 }
 
 /// Numbered marks on the photo. Tap to add, drag to move with a magnified inset that
-/// keeps the photo visible, or use the buttons below instead of gestures.
+/// keeps the photo visible, or use the buttons below instead of gestures. On opening, the
+/// template's marks and the holes are looked for; what is found is shown as suggestions
+/// to confirm or remove.
 struct MarkingScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: MarkingModel
     let image: UIImage
     let size: PixelSize
+    let gray: (image: GrayImage, scale: Double)?
 
     @State private var zoom: CGFloat = 1
     @State private var drag: DragState?
@@ -73,6 +78,7 @@ struct MarkingScreen: View {
         _model = State(initialValue: MarkingModel(app: app, group: loaded.group, capture: loaded.capture, imageSize: loaded.size))
         image = loaded.image
         size = loaded.size
+        gray = loaded.gray
     }
 
     private enum TapMode { case marks, calibration, pageCorners }
@@ -89,8 +95,26 @@ struct MarkingScreen: View {
         case .pageCorners:
             let names = ["top-left", "top-right", "bottom-right", "bottom-left"]
             return "Tap the \(names[pageCorners?.count ?? 0]) corner of the paper"
-        case .marks: return model.marks.isEmpty ? "Tap each hole to mark it" : nil
+        case .marks:
+            if model.isLocating { return "Looking for the template's marks…" }
+            if model.isDetecting { return "Looking for holes…" }
+            return model.marks.isEmpty ? "Tap each hole to mark it" : nil
         }
+    }
+
+    /// Finds the template's marks if the photo isn't calibrated, then the holes if none are
+    /// marked and no search has run on this photo before.
+    private func findOnOpen() async {
+        guard let gray else { return }
+        if model.calibration == nil { await model.locateTemplate(in: gray.image, imageScale: gray.scale) }
+        if model.marks.isEmpty, model.detection == nil, model.detectionBlocker == nil {
+            await model.findHoles(in: gray.image, imageScale: gray.scale)
+        }
+    }
+
+    private func findHoles() {
+        guard let gray else { return }
+        Task { await model.findHoles(in: gray.image, imageScale: gray.scale) }
     }
 
     var body: some View {
@@ -99,7 +123,7 @@ struct MarkingScreen: View {
             Divider()
             ScrollView {
                 MarkingControls(model: model, pageCorners: $pageCorners, printCheck: $printCheck, customSize: $customSize,
-                                zoom: $zoom, nudgeStep: nudgeStep) {
+                                zoom: $zoom, nudgeStep: nudgeStep, findHoles: gray == nil ? nil : findHoles) {
                     if model.accept() { dismiss() }
                 } saveForLater: {
                     model.saveForLater()
@@ -124,8 +148,12 @@ struct MarkingScreen: View {
             CustomSheetSize { w, h in model.beginCalibration(.paper(widthMM: w, heightMM: h, name: "Custom")) }
         }
         .onChange(of: model.calibration?.isComplete) { _, complete in
-            if complete == true { model.saveCalibration() }
+            guard complete == true, !model.calibrationWasFound else { return }
+            model.saveCalibration()
+            // Calibrated by hand: look for holes if nothing is marked yet.
+            if model.marks.isEmpty, model.detection == nil, model.detectionBlocker == nil { findHoles() }
         }
+        .task { await findOnOpen() }
     }
 
     // MARK: Photo
@@ -200,7 +228,8 @@ struct MarkingScreen: View {
             let number = model.number(of: mark.id) ?? 0
             let isDragging = drag?.id == mark.id
             let position = isDragging ? drag!.location : CGPoint(x: mark.position.x * pointsPerPixel, y: mark.position.y * pointsPerPixel)
-            MarkDot(number: number, count: mark.count, selected: model.selection == mark.id)
+            MarkDot(number: number, count: mark.count, selected: model.selection == mark.id,
+                    suggested: mark.isSuggested, needsDecision: mark.needsDecision)
                 .opacity(isDragging ? 0.45 : 1)
                 .gesture(
                     DragGesture(minimumDistance: 2, coordinateSpace: .named("photo"))
@@ -217,8 +246,10 @@ struct MarkingScreen: View {
                 .position(position)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Format.markLabel(number: number, target: model.target(of: mark), count: mark.count))
+                .accessibilityValue(mark.needsDecision ? "Suggested, needs a decision" : mark.isSuggested ? "Suggested" : "")
                 .accessibilityAddTraits(model.selection == mark.id ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.selection = mark.id }
+                .accessibilityAction(named: "Confirm") { model.confirm(mark.id) }
                 .accessibilityAction(named: "Remove") { model.remove(mark.id) }
                 .accessibilityAction(named: "Move up") { model.nudge(mark.id, dx: 0, dy: -nudgeStep * 2) }
                 .accessibilityAction(named: "Move down") { model.nudge(mark.id, dx: 0, dy: nudgeStep * 2) }
@@ -247,17 +278,30 @@ struct MarkingScreen: View {
     }
 }
 
+/// A confirmed mark is a solid ring. A suggestion is dashed, and one that needs a decision
+/// is drawn in the accent color with a question mark.
 struct MarkDot: View {
     let number: Int
     let count: Int
     let selected: Bool
+    var suggested = false
+    var needsDecision = false
+
+    private var color: Color { needsDecision ? Theme.accent : Theme.mark }
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(selected ? Color.white : Theme.mark, lineWidth: selected ? 3 : 2)
-                .background(Circle().fill(Theme.mark.opacity(0.25)))
+                .stroke(selected ? Color.white : color,
+                        style: StrokeStyle(lineWidth: selected ? 3 : 2, dash: suggested ? [4, 3] : []))
+                .background(Circle().fill(color.opacity(suggested ? 0.12 : 0.25)))
                 .frame(width: 26, height: 26)
+            if needsDecision {
+                Text("?")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black, radius: 1)
+            }
             Text(count > 1 ? "\(number)×\(count)" : "\(number)")
                 .font(.system(size: 11, weight: .bold).monospacedDigit())
                 .foregroundStyle(.white)
@@ -326,6 +370,8 @@ private struct MarkingControls: View {
     @Binding var customSize: Bool
     @Binding var zoom: CGFloat
     let nudgeStep: Double
+    /// Nil when the photo couldn't be read for searching.
+    let findHoles: (() -> Void)?
     let accept: () -> Void
     let saveForLater: () -> Void
 
@@ -335,7 +381,9 @@ private struct MarkingControls: View {
             if let id = model.selection, let mark = model.marks.first(where: { $0.id == id }) {
                 selectedMark(mark)
             }
+            suggestions
             calibration
+            holeDiameter
             result
             HStack {
                 Picker("Zoom", selection: $zoom) {
@@ -347,6 +395,12 @@ private struct MarkingControls: View {
                 .frame(maxWidth: 180)
                 Spacer()
             }
+            if let blocker = model.acceptBlocker, model.shotCount > 0 {
+                Text(blocker).font(.footnote).foregroundStyle(Theme.accent)
+            } else if model.suggestionCount > 0 {
+                Text("Accepting confirms the \(model.suggestionCount) suggested \(model.suggestionCount == 1 ? "hole" : "holes") as they are.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             HStack(spacing: 12) {
                 Button(action: saveForLater) {
                     Text("Save for later").frame(maxWidth: .infinity)
@@ -356,9 +410,75 @@ private struct MarkingControls: View {
                     Text("Accept").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.shotCount == 0)
+                .disabled(model.acceptBlocker != nil)
             }
             .controlSize(.large)
+        }
+    }
+
+    /// Searching for holes and working through what was found.
+    @ViewBuilder
+    private var suggestions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                if model.isDetecting {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for holes…").font(.subheadline)
+                } else if let run = model.detection {
+                    Label(run.proposed == 0 ? "No holes found" : "Found \(Format.holes(run.proposed))", systemImage: "sparkle.magnifyingglass")
+                        .font(.subheadline)
+                } else {
+                    Label("Find holes automatically", systemImage: "sparkle.magnifyingglass").font(.subheadline)
+                }
+                Spacer()
+                if let findHoles {
+                    Button(model.detection == nil ? "Find holes" : "Search again", action: findHoles)
+                        .buttonStyle(.bordered)
+                        .disabled(model.isDetecting || model.detectionBlocker != nil)
+                }
+            }
+            if let blocker = model.detectionBlocker, !model.isDetecting {
+                Text(blocker).font(.footnote).foregroundStyle(.secondary)
+            }
+            if model.suggestionCount > 0 {
+                let undecided = model.undecidedCount
+                let clear = model.suggestionCount - undecided
+                Text("Dashed rings are suggestions. Tap one to check it, drag it to correct it, or remove it.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    if clear > 0 {
+                        Button("Confirm \(clear) clear") { model.confirmClearSuggestions() }
+                            .buttonStyle(.bordered)
+                    }
+                    if undecided > 0, let next = model.nextUndecided {
+                        Button("Check \(undecided) unclear") { model.selection = next.id }
+                            .buttonStyle(.bordered)
+                            .tint(Theme.accent)
+                    }
+                }
+            }
+            if let run = model.detection, !model.isDetecting, run.proposed == 0 || model.undecidedCount > 0 {
+                Text("Holes show best with something dark behind the paper, in even light.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Used for finding holes and for scoring by the edge of the hole.
+    @ViewBuilder
+    private var holeDiameter: some View {
+        if model.isCalibrated {
+            HStack {
+                Text("Hole diameter")
+                Spacer()
+                TextField("mm", value: $model.holeDiameterMM, format: .number.precision(.fractionLength(1)))
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 70)
+                Text("mm").foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .monospacedDigit()
         }
     }
 
@@ -388,11 +508,26 @@ private struct MarkingControls: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Mark \(model.number(of: mark.id) ?? 0)").font(.headline)
+                if mark.isSuggested {
+                    Text(mark.confidence.map { "Suggested · \(Int(($0 * 100).rounded()))%" } ?? "Suggested")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(mark.needsDecision ? Theme.accent : .secondary)
+                }
                 Spacer()
+                if mark.isSuggested {
+                    Button { model.confirm(mark.id) } label: {
+                        Label("Confirm", systemImage: "checkmark")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
                 Button(role: .destructive) { model.remove(mark.id) } label: {
-                    Label("Remove", systemImage: "trash")
+                    Label(mark.isSuggested ? "Not a hole" : "Remove", systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
+            }
+            if let concern = mark.concern {
+                Label(concern, systemImage: "questionmark.circle")
+                    .font(.footnote).foregroundStyle(Theme.accent)
             }
             HStack(alignment: .center, spacing: 16) {
                 Stepper("Shots in this hole: \(mark.count)",
@@ -411,9 +546,18 @@ private struct MarkingControls: View {
 
     private var calibration: some View {
         HStack {
-            if model.isCalibrated {
-                Label(model.calibration?.mode.title ?? "Calibrated", systemImage: "ruler")
-                    .font(.subheadline)
+            if model.isLocating {
+                ProgressView().controlSize(.small)
+                Text("Looking for the template…").font(.subheadline)
+            } else if model.isCalibrated {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(model.calibration?.mode.title ?? "Calibrated", systemImage: "ruler")
+                        .font(.subheadline)
+                    if model.calibrationWasFound {
+                        Text("Found automatically. Check the four squares sit on the marks.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             } else if model.calibration != nil {
                 Label("Calibrating", systemImage: "ruler").font(.subheadline)
                 Button("Undo point") { model.calibration?.removeLast() }
@@ -475,17 +619,6 @@ private struct MarkingControls: View {
                 Label("\(s.ambiguous) on a scoring line. Check them.", systemImage: "exclamationmark.circle")
                     .font(.footnote).foregroundStyle(Theme.accent)
             }
-            HStack {
-                Text("Hole diameter")
-                Spacer()
-                TextField("mm", value: $model.holeDiameterMM, format: .number.precision(.fractionLength(1)))
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 70)
-                Text("mm").foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-            .monospacedDigit()
         }
     }
 }

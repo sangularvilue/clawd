@@ -5,17 +5,18 @@ product and engineering specification: an offline iPhone app over a tested Swift
 
 ```
 Package.swift                  the engine (Swift package)
-Sources/CentroidMeasure        geometry, calibration, printed templates, metrics, scoring
+Sources/CentroidMeasure        geometry, calibration, printed templates, metrics, scoring, hole detection
 Sources/CentroidCore           setup history, usage ledger, care, reminders, filters
 Sources/CentroidStore          SQLite, original media, sealed private fields, export, backup
 Sources/CentroidAppModel       every screen's state and actions (@Observable, no UI framework)
 App/Centroid.xcodeproj         the iPhone app (SwiftUI)
 App/Centroid/                  its views, camera, Keychain, Face ID, notifications
+Tests/CentroidTestSupport      synthetic target photos for the detection tests (no product)
 ```
 
 | Module | What it holds | I/O |
 | :- | :- | :- |
-| `CentroidMeasure` | Target coordinates, homography calibration, printed templates, group metrics, ring scoring, distance units | None |
+| `CentroidMeasure` | Target coordinates, homography calibration, printed templates and their printed design, template location, hole detection, group metrics, ring scoring, distance units | None |
 | `CentroidCore` | Records and rules: setup revisions, installation history, setup-change planning, usage ledger, care, reminders, expenses, analytics filters | None |
 | `CentroidStore` | SQLite schema and migrations, original media, sealed private fields, audit log, CSV export, backup and restore, Keychain key | SQLite and files |
 | `CentroidAppModel` | Session flow, marking and calibration, journal, analytics, collection, group corrections, privacy lock, data transfer, template PDF | Through the store |
@@ -39,27 +40,36 @@ a dated reminder. Denying any of them leaves the rest working.
 swift test
 ```
 
-97 tests in 18 suites, on Linux or macOS. They cover the spec's acceptance gates and
+117 tests in 23 suites, on Linux or macOS. They cover the spec's acceptance gates and
 regression tests, and every screen model: capture and session close, marking with undo,
-template and sheet-corner calibration, corrections and undo, journal search, analytics
+template and sheet-corner calibration, finding the template and the holes in rendered
+photos, reviewing suggestions, corrections and undo, journal search, analytics
 exclusions, course-of-fire tags, care visits, reminders, archive, private details, the
 privacy lock, CSV export, backup and restore, migration from an earlier schema, and the
 printable PDF.
+
+`CENTROID_SWEEP=1 swift test --filter DetectionSweep` runs the detector over 24 random
+synthetic groups and prints its error and miss rates (about a minute).
 
 ## Status
 
 **Built:** Release A in full (offline collection, photos, setup revisions, care, usage,
 manual marks, distance, CSV and backup), plus from Release B the printable Letter and A4
-templates, calibration with a print-scale check, the review queue and trends.
+templates, calibration with a print-scale check, automatic template location and hole
+detection with review, the review queue and trends.
+
+**Detection is validated on synthetic photos only.** The 95% precision and recall gate in
+§10 is still a goal: it needs a set of real, hand-marked photos, which this repository
+doesn't have yet. See [Hole detection](#hole-detection) for what was measured.
 
 **Not verified on a device.** The SwiftUI target was written without access to a Mac, so it
 has not been compiled or run. Everything it calls is in `CentroidAppModel` and is tested;
 the views themselves are thin. Expect a round of compile fixes on first build.
 
-**Not built:** the hole detector (marks are placed by hand), repeat photos of one sheet,
-A/B comparisons, match records, PDF reports, private sync and the permanent-deletion flow.
-The model already has places for them: versioned analyses and candidates, sheets and bulls,
-template codes, and official scores kept separate from estimates.
+**Not built:** a trained (Core ML) detector, repeat photos of one sheet, A/B comparisons,
+match records, PDF reports, private sync and the permanent-deletion flow. The model already
+has places for them: a `HoleDetecting` protocol, versioned analyses and candidates, sheets
+and bulls, template codes, and official scores kept separate from estimates.
 
 ## The app
 
@@ -77,6 +87,63 @@ per-hole count for overlaps, confirmed misses, undo and redo, and a live preview
 measurements and scores appear only after calibrating from a Centroid template's four
 marks or a known sheet's corners. Accepting saves a new analysis; correcting later saves
 another one based on it, and the earlier one is kept.
+
+When a photo opens, the app looks for a Centroid template's four marks and calibrates from
+them, then looks for holes. What it finds appears as dashed, numbered suggestions. Clear
+ones can be confirmed together; ones that need a decision (overlaps, odd shapes, faint
+holes, holes cut off at the edge of the search) are drawn in the accent color with a "?"
+and must be confirmed, corrected or removed before the result can be accepted. Moving a
+suggestion or setting its shot count confirms it; "Not a hole" turns it down. A plain sheet
+calibrated by its corners is searched too, without knowledge of what is printed on it.
+
+## Hole detection
+
+Two steps, both in `CentroidMeasure` with no image framework, so they run and are tested on
+Linux. The app hands them an upright grayscale copy of the photo, at most 2000 pixels on its
+long side, and positions come back in the original photo's pixels.
+
+**Finding the template** (`TemplateLocator`). Dark blobs with a light center, like the
+registration marks, are found with a local threshold. Every plausible set of four is tried
+in each of its four orientations against each template, and scored by how well the photo
+agrees with the printed rings, black and numbers under that calibration. The best match
+above 0.6 correlation wins; this tells Letter from A4 and an upside-down page from an
+upright one. Marks found in the downsampled copy land within about 2 original pixels.
+
+**Finding holes** (`ContrastHoleDetector`, algorithm `contrast-blob`, version 1). The photo
+is resampled into target millimeters at a resolution set by the hole size. With a template,
+the printed design says which areas are paper and which are ink; ring lines, numbers and the
+edge of the black are left out rather than guessed. On a plain sheet, ink is inferred from
+the photo and thin lines are masked. Each tone gets a background level from local medians,
+which handles uneven light. A hole is a compact patch departing from its background in
+either direction, so it shows on white paper with a dark backing and in the black with a
+light one. Patches are kept by contrast, area, fill and width; the number of shots is
+estimated from area, and overlapping holes are split only when they form separate lobes.
+Otherwise one mark holds the count and no positions are invented. Confidence combines
+contrast, size, fill, roundness and closeness to the edge of the search. Anything at or
+below 0.5, and every overlap, needs a person's decision.
+
+**What was measured**, on 24 random synthetic groups (181 .22 shots) with perspective,
+uneven light, blur, noise and five backing shades:
+
+| | |
+| :- | :- |
+| Shots missed | 15 of 181. 12 of them were on white paper with a white backing, where a hole barely shows |
+| False holes | 1 |
+| Position error, holes clear of others | median 0.11 mm, 95th percentile 0.43 mm, max 1.32 mm (49 holes) |
+| Clear holes more than 0.5 mm off | all flagged for a decision |
+| Touching holes flagged for a decision | 113 of 121 |
+
+Real photos will be harder: torn paper, shadows inside holes, glare and creases are not
+modeled. Photographing the target on something dark helps most, and the app says so when a
+search finds nothing or leaves holes unclear.
+
+**Records.** Each search is saved as its own candidate analysis with the detector's name and
+version, the hole size, the target and the scoring rule, and its proposals as `proposed`
+observations with their confidence. The accepted result is a separate analysis: every mark
+that came from a proposal links to it, and proposals turned down are saved as `rejected`,
+linked the same way. The detector's own result is never edited, so a later detector can be
+compared with what a person accepted. A trained model can replace the detector through
+`HoleDetecting` without changing any of this.
 
 Privacy: Face ID or passcode lock with a timeout, a cover in the app switcher, private
 details revealed only after authentication, notifications that never name a firearm, shared
@@ -111,6 +178,10 @@ photos re-encoded without EXIF or GPS, and a Keychain field key that never leave
 | §06 No physical measurement until calibrated; transform stored | `MarkingModel`, `CalibrationDraft` | `uncalibratedMarksCountShotsButMeasureNothing`, `paperCornerCalibrationIsRestoredOnReopen` |
 | §06 Letter and A4 PDFs with registration marks, scale bar, code | `TemplatePDF` | `templatePDFIsAValidOnePageDocumentAtActualSize` |
 | §09 Lock, app-switcher cover | `PrivacyLock` | `privacyLockObscuresAndRelocksAfterTimeout` |
+| §06 Template found from its marks; orientation and paper size told apart | `TemplateLocator` | `letter`, `a4`, `orientation`, `downsampled`, `noTemplate` |
+| §06 Holes proposed with confidence and review state; overlaps never invent positions | `ContrastHoleDetector`, `DetectedHole` | `mixedTones`, `stackedHoles`, `noFalseHoles`, `plainSheet` |
+| §06 Ambiguous holes need a person's decision before accepting | `MarkingModel.acceptBlocker`, `Mark.needsDecision` | `endToEnd`, `searchingAgain` |
+| §08 Detections, corrections, analysis and rule versions kept; replaceable detector | `MarkingModel.propose`, `ObservationDraft.priorObservationID`, `HoleDetecting` | `endToEnd`, `savedForLater` |
 | Course of fire per target (slow, timed, rapid, custom; time limit) | `FireType`, `ShotGroup.fireType`, `Schema.v2`, `GroupFilter.fireType` | `migratesVersionOne`, `fireTypeShowsAsAChipAndCarriesForward`, `analyticsFiltersByCourseOfFireAndCountsWhatItLeavesOut` |
 
 The tests were checked by injecting bugs (scorecards reading the live firearm name, partial
@@ -157,3 +228,17 @@ historical conflicts ignored, population SD, CSV header drift). Every one makes 
     in two. It carries to the next target like distance does. In Analytics it narrows the
     series, and groups left out for having no course of fire, or another one, are counted
     on separate lines. Groups recorded before the tag existed have none.
+13. **Accepting confirms clear suggestions.** Pressing Accept is a review of what is on
+    screen, so suggestions the detector was clear about are saved as confirmed, linked to
+    the proposal. Suggestions that need a decision block Accept until each is confirmed,
+    corrected or removed; the screen says how many are left.
+14. **A hole holding several shots keeps its center on the target.** The individual shots
+    have no positions and are not measured or scored by position, but the hole itself is
+    located, and an observation with no target still means only "not calibrated".
+15. **A search after corrections respects them.** Searching again skips holes already
+    confirmed and spots already turned down, and replaces only suggestions nobody touched.
+    Removing a suggestion records the decision; removing a mark a person placed or moved
+    records nothing.
+16. **A template found automatically** is saved on the photo like one placed by taps, as a
+    reversible transform, and the screen asks for a glance at the four marks. Choosing a
+    calibration by hand always takes precedence.

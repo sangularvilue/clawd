@@ -67,8 +67,12 @@ public struct Scorecard: Sendable {
     public let analysis: Analysis?
     public let evaluation: GroupEvaluation
     public let score: ScoreSummary?
-    /// The accepted observations, in the order they were marked.
+    /// The accepted observations, in the order they were marked. Includes detector
+    /// proposals that were turned down, kept as a record of the decision.
     public let observations: [ShotObservation]
+
+    /// The holes marked on the photo: hits not turned down, in the order they were marked.
+    public var marks: [ShotObservation] { observations.filter { $0.kind == .hit && $0.review != .rejected } }
 
     /// Component labels as displayed at capture.
     public var components: [String] { setup?.items.map { "\($0.slot.family): \($0.label)" } ?? [] }

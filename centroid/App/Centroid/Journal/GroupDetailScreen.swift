@@ -215,7 +215,7 @@ struct AnnotatedPhoto: View {
 
     private var hits: [ShotObservation] {
         guard card.analysis?.captureID == capture?.id else { return [] }
-        return card.observations.filter { $0.kind == .hit }
+        return card.marks
     }
 
     private func load() async {
